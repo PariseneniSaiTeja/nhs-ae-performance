@@ -1,0 +1,208 @@
+// DAX measures for nhs_ae_dashboard.pbix (TMDL script - paste into Power BI TMDL view and Apply)
+// All measures live in the _Measures table. Grain of fact table: one row per provider per month.
+// Key ideas:
+//  - % within 4 hours = 1 - over 4 hours / attendances (sum first, then divide; booked appointments included)
+//  - "Latest month" measures use MAX(month_key) in the current filter, so cards show the latest month in the selection
+//  - MoM / YoY use EDATE on the month date with REMOVEFILTERS(dim_month), because the date table is monthly
+//  - Best/Worst 10 return BLANK outside the top/bottom 10 so table rows hide; blank rank must be checked first
+//    because DAX treats BLANK as 0 in comparisons (BLANK <= 10 is TRUE)
+
+createOrReplace
+
+	table _Measures
+
+		measure 'Total Attendances' = SUM ( fact_ae_monthly[total_att] )
+			formatString: #,0
+			displayFolder: 1 Base
+
+		measure 'Over 4 Hours' = SUM ( fact_ae_monthly[total_over4] )
+			formatString: #,0
+			displayFolder: 1 Base
+
+		measure '% Within 4 Hours' = ```
+				VAR att = [Total Attendances]
+				RETURN IF ( att > 0, 1 - DIVIDE ( [Over 4 Hours], att ) )
+				```
+			formatString: 0.0%
+			displayFolder: 1 Base
+
+		measure 'Type 1 % Within 4 Hours' = ```
+				VAR att = SUM ( fact_ae_monthly[type1_att] )
+				RETURN IF ( att > 0, 1 - DIVIDE ( SUM ( fact_ae_monthly[type1_over4] ), att ) )
+				```
+			formatString: 0.0%
+			displayFolder: 1 Base
+
+		measure '12+ Hr Waits from Decision to Admit' = SUM ( fact_ae_monthly[dta_12plus_hrs] )
+			formatString: #,0
+			displayFolder: 1 Base
+
+		measure 'Latest Month Key' = MAX ( dim_month[month_key] )
+			formatString: 0
+			displayFolder: 2 Latest month
+
+		measure 'Latest Month' = ```
+				VAR k = [Latest Month Key]
+				RETURN CALCULATE ( MAX ( dim_month[month_label] ), dim_month[month_key] = k )
+				```
+			displayFolder: 2 Latest month
+
+		measure '% Latest Month' = ```
+				VAR k = [Latest Month Key]
+				RETURN CALCULATE ( [% Within 4 Hours], dim_month[month_key] = k )
+				```
+			formatString: 0.0%
+			displayFolder: 2 Latest month
+
+		measure 'Target %' = ```
+				VAR k = [Latest Month Key]
+				RETURN CALCULATE ( MAX ( dim_month[target_pct] ), dim_month[month_key] = k )
+				```
+			formatString: 0%
+			displayFolder: 2 Latest month
+
+		measure 'Variance to Target (pp)' = ```
+				VAR actual = [% Latest Month]
+				RETURN IF ( NOT ISBLANK ( actual ), ( actual - [Target %] ) * 100 )
+				```
+			formatString: +0.0;-0.0;0.0
+			displayFolder: 2 Latest month
+
+		measure 'Attendances (Latest Month)' = ```
+				VAR k = [Latest Month Key]
+				RETURN CALCULATE ( [Total Attendances], dim_month[month_key] = k )
+				```
+			formatString: #,0
+			displayFolder: 2 Latest month
+
+		measure '12+ Hr Waits (Latest Month)' = ```
+				VAR k = [Latest Month Key]
+				RETURN CALCULATE ( [12+ Hr Waits from Decision to Admit], dim_month[month_key] = k )
+				```
+			formatString: #,0
+			displayFolder: 2 Latest month
+
+		measure '% Previous Month' = ```
+				VAR k = [Latest Month Key]
+				VAR d = CALCULATE ( MAX ( dim_month[month_date] ), dim_month[month_key] = k )
+				RETURN CALCULATE ( [% Within 4 Hours], REMOVEFILTERS ( dim_month ), dim_month[month_date] = EDATE ( d, -1 ) )
+				```
+			formatString: 0.0%
+			displayFolder: 3 Change
+
+		measure 'MoM Change (pp)' = ```
+				VAR curr = [% Latest Month]
+				VAR prev = [% Previous Month]
+				RETURN IF ( NOT ISBLANK ( curr ) && NOT ISBLANK ( prev ), ( curr - prev ) * 100 )
+				```
+			formatString: +0.0;-0.0;0.0
+			displayFolder: 3 Change
+
+		measure '% Same Month Last Year' = ```
+				VAR k = [Latest Month Key]
+				VAR d = CALCULATE ( MAX ( dim_month[month_date] ), dim_month[month_key] = k )
+				RETURN CALCULATE ( [% Within 4 Hours], REMOVEFILTERS ( dim_month ), dim_month[month_date] = EDATE ( d, -12 ) )
+				```
+			formatString: 0.0%
+			displayFolder: 3 Change
+
+		measure 'YoY Change (pp)' = ```
+				VAR curr = [% Latest Month]
+				VAR ly = [% Same Month Last Year]
+				RETURN IF ( NOT ISBLANK ( curr ) && NOT ISBLANK ( ly ), ( curr - ly ) * 100 )
+				```
+			formatString: +0.0;-0.0;0.0
+			displayFolder: 3 Change
+
+		measure 'Type 1 Trusts Reporting' = ```
+				CALCULATE (
+				    COUNTROWS ( FILTER ( VALUES ( dim_trust[org_name] ), NOT ISBLANK ( [% Latest Month] ) ) ),
+				    dim_trust[provider_type] = "Type 1",
+				    REMOVEFILTERS ( dim_trust[org_name] )
+				)
+				```
+			formatString: 0
+			displayFolder: 4 Trusts
+
+		measure 'Type 1 Trusts Meeting Target' = ```
+				CALCULATE (
+				    COUNTROWS ( FILTER ( VALUES ( dim_trust[org_name] ), NOT ISBLANK ( [% Latest Month] ) && [% Latest Month] >= [Target %] ) ),
+				    dim_trust[provider_type] = "Type 1",
+				    REMOVEFILTERS ( dim_trust[org_name] )
+				)
+				```
+			formatString: 0
+			displayFolder: 4 Trusts
+
+		measure 'Trust Rank' = ```
+				IF (
+				    HASONEVALUE ( dim_trust[org_name] )
+				        && SELECTEDVALUE ( dim_trust[provider_type] ) = "Type 1"
+				        && NOT ISBLANK ( [% Latest Month] ),
+				    RANKX (
+				        CALCULATETABLE ( VALUES ( dim_trust[org_name] ), dim_trust[provider_type] = "Type 1", REMOVEFILTERS ( dim_trust[org_name] ) ),
+				        [% Latest Month], , DESC
+				    )
+				)
+				```
+			formatString: 0
+			displayFolder: 4 Trusts
+
+		measure 'Trust Region' = CALCULATE ( MAX ( dim_region[region_name] ), fact_ae_monthly )
+			displayFolder: 4 Trusts
+
+		measure 'Best 10 Rank' = VAR r = [Trust Rank] RETURN IF ( NOT ISBLANK ( r ) && r <= 10, r )
+			formatString: 0
+			displayFolder: 5 Best and worst
+
+		measure 'Best 10 Region' = VAR r = [Trust Rank] RETURN IF ( NOT ISBLANK ( r ) && r <= 10, [Trust Region] )
+			displayFolder: 5 Best and worst
+
+		measure 'Best 10 %' = VAR r = [Trust Rank] RETURN IF ( NOT ISBLANK ( r ) && r <= 10, [% Latest Month] )
+			formatString: 0.0%
+			displayFolder: 5 Best and worst
+
+		measure 'Best 10 Variance (pp)' = VAR r = [Trust Rank] RETURN IF ( NOT ISBLANK ( r ) && r <= 10, [Variance to Target (pp)] )
+			formatString: +0.0;-0.0;0.0
+			displayFolder: 5 Best and worst
+
+		measure 'Worst 10 Rank' = IF ( [Trust Rank] > [Type 1 Trusts Reporting] - 10, [Trust Rank] )
+			formatString: 0
+			displayFolder: 5 Best and worst
+
+		measure 'Worst 10 Region' = IF ( [Trust Rank] > [Type 1 Trusts Reporting] - 10, [Trust Region] )
+			displayFolder: 5 Best and worst
+
+		measure 'Worst 10 %' = IF ( [Trust Rank] > [Type 1 Trusts Reporting] - 10, [% Latest Month] )
+			formatString: 0.0%
+			displayFolder: 5 Best and worst
+
+		measure 'Worst 10 Variance (pp)' = IF ( [Trust Rank] > [Type 1 Trusts Reporting] - 10, [Variance to Target (pp)] )
+			formatString: +0.0;-0.0;0.0
+			displayFolder: 5 Best and worst
+
+		measure 'Dashboard Subtitle' = ```
+				"Latest month in selection: " & [Latest Month]
+				    & "  |  Target: " & FORMAT ( [Target %], "0%" )
+				    & "  |  Source: NHS England A&E Attendances and Emergency Admissions"
+				```
+			displayFolder: 6 Labels
+
+		column Column1
+			dataType: string
+			isHidden
+			summarizeBy: none
+			sourceColumn: Column1
+
+			annotation SummarizationSetBy = Automatic
+
+		partition _Measures = m
+			mode: import
+			source =
+					let
+						Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i44FAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Column1 = _t])
+					in
+						Source
+
+		annotation PBI_ResultType = Table
+
