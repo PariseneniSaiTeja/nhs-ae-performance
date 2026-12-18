@@ -72,7 +72,7 @@ The original bed-flow finding compared trusts with each other. This test compare
 - The effect is modest: correlation about −0.15, roughly 0.9 points of 4-hour performance per 10-point change in the 12-hour rate
 - Over the full period, trusts that cut 12-hour waits most did **not** improve their 4-hour performance more than others (trust-level correlation 0.05). Flow matters month to month, but it is not the only lever.
 
-![Within-trust test](docs/within_trust_12hr_vs_4hr.png)
+![Within-trust test](docs/within_12hr_vs_4hr.png)
 
 ## Caveats
 
