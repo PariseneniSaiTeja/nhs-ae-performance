@@ -3,7 +3,7 @@
 An end-to-end analyst project using official NHS England data: **SQL → Excel → Power BI**.
 It answers one question for an NHS manager: *which trusts and regions are furthest from the 4-hour A&E target, and is performance getting better or worse?*
 
-![Power BI dashboard](docs/dashboard_overview.png)
+![Power BI dashboard](docs/Overview.png)
 
 ## Key findings (October 2026)
 
@@ -12,8 +12,7 @@ It answers one question for an NHS manager: *which trusts and regions are furthe
 - **No region** met the target. London was closest (76.9%); the North West (71.6%) and South West (71.9%) were furthest away.
 - Only **6 of 120** major A&E (Type 1) trusts met 82%. **7 trusts** were below 65% in every month of 2026/27.
 - **Bed flow is the clearest link:** trusts with the fewest 12-hour trolley waits scored 77.2%, against 70–73% for the rest. England's 12-hour waits rose **17%** year on year.
-
-Full one-page write-up: [docs/insight_summary.md](docs/insight_summary.md)
+- **The link holds within trusts too (follow-up test):** when a trust's 12-hour waits fell by 2+ per 100 admissions vs the same month a year earlier, its 4-hour performance rose **2.1 points** on average and improved in **65%** of cases, against **−0.1 points** and **43%** when they rose.
 
 ## Data
 
@@ -55,11 +54,31 @@ Full one-page write-up: [docs/insight_summary.md](docs/insight_summary.md)
 
 **DAX lessons:** `1 − DIVIDE(blank)` returns 100% for trusts with no data, and DAX treats blank as 0 in comparisons (`blank <= 10` is true). Both were fixed with explicit blank checks.
 
+### 4. Follow-up: does better bed flow lift a trust's own 4-hour performance?
+`scripts/within_trust_12hr_vs_4hr.py` · suggested in a LinkedIn comment
+
+The original bed-flow finding compared trusts with each other. This test compares each major A&E (Type 1) trust **with itself**, same month one year apart, which removes seasonality and fixed differences between trusts.
+
+- 12-hour waits = decision-to-admit to admission over 12 hours, per 100 emergency admissions via A&E
+- 2,171 trust-month pairs across 121 trusts (April 2025 – October 2026 vs a year earlier); 124 pairs excluded where admissions changed by more than 30% (mergers and service changes)
+
+| 12-hour waits vs same month last year | Pairs | Avg change in 4-hour % | Share where 4-hour % improved |
+|---|---|---|---|
+| Fell by 2+ per 100 admissions | 469 | +2.1 pts | 65% |
+| Roughly the same | 968 | +1.0 pts | 59% |
+| Rose by 2+ per 100 admissions | 734 | −0.1 pts | 43% |
+
+- 94 of 115 trusts show the expected direction (81 of 115 after removing national month-to-month swings)
+- The effect is modest: correlation about −0.15, roughly 0.9 points of 4-hour performance per 10-point change in the 12-hour rate
+- Over the full period, trusts that cut 12-hour waits most did **not** improve their 4-hour performance more than others (trust-level correlation 0.05). Flow matters month to month, but it is not the only lever.
+
+![Within-trust test](docs/within_trust_12hr_vs_4hr.png)
+
 ## Caveats
 
 - Each financial-year target is set for the following March; it is applied to every month as a benchmark.
 - **Mergers:** North Middlesex joined Royal Free London (1 Jan 2025); North Bristol joined UHBW to form Bristol NHS FT (1 Jul 2026). Year-on-year figures for these trusts are not like for like.
-- The bed-flow finding is an association (correlation −0.33), not proof of cause.
+- The bed-flow findings are associations (between trusts: correlation −0.33; within trusts: about −0.15), not proof of cause.
 
 ## Repository structure
 
@@ -67,9 +86,10 @@ Full one-page write-up: [docs/insight_summary.md](docs/insight_summary.md)
 nhs-ae-performance/
 ├── data/raw/            31 monthly CSVs (untouched)
 ├── sql/                 01–04 scripts
+├── scripts/             Python follow-up analysis
 ├── excel/               analysis workbook + export
 ├── powerbi/             .pbix, DAX measures, model CSVs
-├── docs/                insight summary, dashboard screenshots
+├── docs/                dashboard screenshots, follow-up chart
 └── README.md
 ```
 
@@ -79,6 +99,7 @@ nhs-ae-performance/
 2. In MySQL, enable `local_infile`, update the file path in `01_staging_load.sql`, then run scripts 01–04 in order.
 3. Open `excel/ae_4hr_analysis.xlsx`, or refresh it from the export.
 4. Open `powerbi/nhs_ae_dashboard.pbix` (data in `powerbi/data/`).
+5. Run `python scripts/within_trust_12hr_vs_4hr.py` (needs pandas) for the follow-up test.
 
 ## Author
 
